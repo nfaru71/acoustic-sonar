@@ -36,11 +36,12 @@ jobs:
           echo "PROJECT_DIR=$TARGET_DIR" >> $GITHUB_ENV
           echo "Found project at: $TARGET_DIR"
 
-      - name: Patch Repositories and Missing Dependencies
+      - name: Patch Repositories, Dependencies and Fix index.html
         run: |
           cd "$PROJECT_DIR"
           rm -rf "$HOME/.gradle/init.d"
 
+          # 1. تنظیم مخازن ضد تحریم در settings.gradle
           SETTINGS=$(find . -name "settings.gradle" -not -path "*/.*" | head -n 1)
           if [ -n "$SETTINGS" ]; then
             python3 -c "
@@ -66,6 +67,7 @@ jobs:
           "
           fi
 
+          # 2. اصلاح کتابخانه‌ها و رفع خطای کاتلین در app/build.gradle
           APP_GRADLE=$(find . -path "*/app/build.gradle" | head -n 1)
           if [ -n "$APP_GRADLE" ]; then
             python3 -c "
@@ -115,6 +117,134 @@ jobs:
           '''
           with open('$APP_GRADLE', 'w') as f:
               f.write(code)
+          "
+          fi
+
+          # 3. جایگزینی خودکار index.html اصلاح‌شده با پشتیبانی از انتخاب فایل و ذخیره دائمی
+          INDEX_HTML=$(find . -path "*/assets/index.html" | head -n 1)
+          if [ -n "$INDEX_HTML" ]; then
+            python3 -c "
+          html_content = '''<!DOCTYPE html>
+          <html lang=\"fa\" dir=\"rtl\">
+          <head>
+              <meta charset=\"UTF-8\">
+              <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">
+              <title>سونوگرافی صوتی و کنترل حرکتی</title>
+              <style>
+                  body { font-family: Tahoma, sans-serif; background: #121212; color: #e0e0e0; margin: 0; padding: 15px; text-align: center; }
+                  h2 { color: #bb86fc; }
+                  .card { background: #1e1e1e; padding: 15px; margin: 10px 0; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+                  button { background: #6200ee; color: white; border: none; padding: 10px 20px; margin: 5px; border-radius: 5px; cursor: pointer; font-size: 14px; }
+                  button:hover { background: #3700b3; }
+                  #status { font-weight: bold; color: #03dac6; margin-top: 10px; }
+                  input[type=\"file\"] { display: none; }
+              </style>
+          </head>
+          <body>
+              <h2>کنترلر سونوگرافی صوتی (Acoustic Sonar)</h2>
+              <div class=\"card\">
+                  <h3>مدیریت فایل صوتی و موسیقی</h3>
+                  <button onclick=\"triggerAudioPick()\">افزودن فایل صوتی</button>
+                  <input type=\"file\" id=\"audioFileInput\" accept=\"audio/*\" onchange=\"handleFileSelect(event)\">
+                  <div id=\"status\">وضعیت: آماده</div>
+              </div>
+
+              <div class=\"card\">
+                  <h3>سیستم سونوگرافی و کنترل حرکتی</h3>
+                  <button onclick=\"toggleSonar()\">شروع / توقف سونوگرافی</button>
+                  <div id=\"sonarStatus\" style=\"margin-top: 8px; color: #cf6679;\">سونوگرافی غیرفعال است</div>
+              </div>
+
+              <script>
+                  let selectedAudioBase64 = null;
+
+                  function triggerAudioPick() {
+                      if (typeof AndroidAudio !== 'undefined' && AndroidAudio.pickAudioFile) {
+                          try {
+                              AndroidAudio.pickAudioFile();
+                              return;
+                          } catch (e) {
+                              console.error(e);
+                          }
+                      }
+                      document.getElementById('audioFileInput').click();
+                  }
+
+                  function handleFileSelect(event) {
+                      const file = event.target.files[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = function(e) {
+                          selectedAudioBase64 = e.target.result;
+                          document.getElementById('status').innerText = 'فایل بارگذاری شد: ' + file.name;
+                          saveToDB('savedAudio', selectedAudioBase64);
+                      };
+                      reader.readAsDataURL(file);
+                  }
+
+                  window.loadAudioFromBase64 = function(base64Data, fileName) {
+                      selectedAudioBase64 = base64Data;
+                      document.getElementById('status').innerText = 'فایل از حافظه بارگذاری شد: ' + (fileName || 'موزیک');
+                      saveToDB('savedAudio', selectedAudioBase64);
+                  };
+
+                  window.onAndroidAudioPermissionDenied = function() {
+                      document.getElementById('status').innerText = 'خطا: مجوز دسترسی به صدا داده نشد.';
+                  };
+
+                  function saveToDB(key, data) {
+                      const request = indexedDB.open('AcousticSonarDB', 1);
+                      request.onupgradeneeded = function(e) {
+                          const db = e.target.result;
+                          if (!db.objectStoreNames.contains('storage')) db.createObjectStore('storage');
+                      };
+                      request.onsuccess = function(e) {
+                          const db = e.target.result;
+                          const tx = db.transaction('storage', 'readwrite');
+                          tx.objectStore('storage').put(data, key);
+                      };
+                  }
+
+                  function loadFromDB(key, callback) {
+                      const request = indexedDB.open('AcousticSonarDB', 1);
+                      request.onsuccess = function(e) {
+                          const db = e.target.result;
+                          if (!db.objectStoreNames.contains('storage')) return;
+                          const tx = db.transaction('storage', 'readonly');
+                          const req = tx.objectStore('storage').get(key);
+                          req.onsuccess = function() {
+                              if (req.result) callback(req.result);
+                          };
+                      };
+                  }
+
+                  window.addEventListener('DOMContentLoaded', () => {
+                      loadFromDB('savedAudio', (data) => {
+                          if (data) {
+                              selectedAudioBase64 = data;
+                              document.getElementById('status').innerText = 'آهنگ قبلی با موفقیت بازیابی شد.';
+                          }
+                      });
+                  });
+
+                  let sonarActive = false;
+                  function toggleSonar() {
+                      sonarActive = !sonarActive;
+                      const el = document.getElementById('sonarStatus');
+                      if (sonarActive) {
+                          el.innerText = 'سونوگرافی فعال شد (حرکت دست را پایش می‌کند)';
+                          el.style.color = '#03dac6';
+                      } else {
+                          el.innerText = 'سونوگرافی غیرفعال شد';
+                          el.style.color = '#cf6679';
+                      }
+                  }
+              </script>
+          </body>
+          </html>
+          '''
+          with open('$INDEX_HTML', 'w', encoding='utf-8') as f:
+              f.write(html_content)
           "
           fi
 
