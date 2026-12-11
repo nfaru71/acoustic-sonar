@@ -25,7 +25,6 @@ jobs:
 
       - name: Prepare project directory
         run: |
-          # استخراج زیپ آپلود شده
           if ls *.zip 1> /dev/null 2>&1; then
             echo "Unzipping found zip files..."
             unzip -o "*.zip"
@@ -38,16 +37,53 @@ jobs:
           echo "PROJECT_DIR=$TARGET_DIR" >> $GITHUB_ENV
           echo "Found project at: $TARGET_DIR"
 
-      - name: Fix Kotlin and MainActivity
+      - name: Bypass Maven 429 & Fix Project
         run: |
           cd "$PROJECT_DIR"
-          
+
+          # جایگزین کردن مخازن میرور معتبر و بدون لیمیت به جای repo.maven.apache.org
+          INIT_DIR="$HOME/.gradle/init.d"
+          mkdir -p "$INIT_DIR"
+          cat << 'EOF' > "$INIT_DIR/mirror.gradle"
+          allprojects {
+              buildscript {
+                  repositories {
+                      google()
+                      maven { url 'https://maven.aliyun.com/repository/public' }
+                      maven { url 'https://repo1.maven.org/maven2/' }
+                  }
+              }
+              repositories {
+                  google()
+                  maven { url 'https://maven.aliyun.com/repository/public' }
+                  maven { url 'https://repo1.maven.org/maven2/' }
+              }
+          }
+          settingsEvaluated { settings ->
+              settings.pluginManagement {
+                  repositories {
+                      google()
+                      maven { url 'https://maven.aliyun.com/repository/public' }
+                      gradlePluginPortal()
+                  }
+              }
+              settings.dependencyResolutionManagement {
+                  repositories {
+                      google()
+                      maven { url 'https://maven.aliyun.com/repository/public' }
+                  }
+              }
+          }
+          EOF
+
+          # اصلاح کدهای MainActivity در صورت وجود
           FILE=$(find . -name "MainActivity.java" | head -n 1)
           if [ -n "$FILE" ]; then
             sed -i '/import androidx.activity.EdgeToEdge;/d' "$FILE"
             sed -i '/EdgeToEdge.enable(this);/d' "$FILE"
           fi
 
+          # تثبیت نسخه کاتلین برای جلوگیری از Duplicate Classes
           APP_GRADLE=$(find . -path "*/app/build.gradle" | head -n 1)
           if [ -n "$APP_GRADLE" ]; then
             echo "" >> "$APP_GRADLE"
@@ -63,7 +99,7 @@ jobs:
       - name: Build Debug APK
         run: |
           cd "$PROJECT_DIR"
-          gradle assembleDebug --no-daemon
+          gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
