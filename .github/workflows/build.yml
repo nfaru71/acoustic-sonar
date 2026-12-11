@@ -25,13 +25,11 @@ jobs:
 
       - name: Prepare project directory
         run: |
-          # اگر فایل زیپ در ریپو باشد، آن را آنزیپ کن
           if ls *.zip 1> /dev/null 2>&1; then
-            echo "Unzipping found zip files..."
+            echo "Unzipping zip files..."
             unzip -o "*.zip"
           fi
 
-          # پیدا کردن مسیر اصلی پروژه که حاوی settings.gradle است
           TARGET_DIR=$(find . -name "settings.gradle" -not -path "*/.*" | head -n 1 | xargs -I {} dirname {})
           if [ -z "$TARGET_DIR" ]; then
             TARGET_DIR="."
@@ -39,14 +37,29 @@ jobs:
           echo "PROJECT_DIR=$TARGET_DIR" >> $GITHUB_ENV
           echo "Found project at: $TARGET_DIR"
 
-      - name: Patch MainActivity if needed
+      - name: Fix Kotlin Duplicate Classes & Patch
         run: |
           cd "$PROJECT_DIR"
+          
+          # حذف EdgeToEdge در صورت وجود
           FILE=$(find . -name "MainActivity.java" | head -n 1)
           if [ -n "$FILE" ]; then
-            echo "Patching $FILE..."
             sed -i '/import androidx.activity.EdgeToEdge;/d' "$FILE"
             sed -i '/EdgeToEdge.enable(this);/d' "$FILE"
+          fi
+
+          # حل خطای تداخل کاتلین (Duplicate class)
+          APP_GRADLE=$(find . -path "*/app/build.gradle" | head -n 1)
+          if [ -n "$APP_GRADLE" ]; then
+            echo "" >> "$APP_GRADLE"
+            echo "configurations.all {" >> "$APP_GRADLE"
+            echo "    resolutionStrategy.eachDependency { DependencyResolveDetails details ->" >> "$APP_GRADLE"
+            echo "        if (details.requested.group == 'org.jetbrains.kotlin') {" >> "$APP_GRADLE"
+            echo "            details.useVersion '1.8.22'" >> "$APP_GRADLE"
+            echo "        }" >> "$APP_GRADLE"
+            echo "    }" >> "$APP_GRADLE"
+            echo "}" >> "$APP_GRADLE"
+            echo "Patched $APP_GRADLE for Kotlin resolution."
           fi
 
       - name: Build Debug APK
