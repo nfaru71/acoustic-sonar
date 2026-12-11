@@ -39,398 +39,399 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           rm -rf "$HOME/.gradle/init.d"
+          python3 - << 'PATCH_SCRIPT'
+          import os, glob
 
-          # 1. Update settings.gradle
-          SETTINGS=$(find . -name "settings.gradle" -not -path "*/.*" | head -n 1)
-          if [ -n "$SETTINGS" ]; then
-            cat << 'EOF' > "$SETTINGS"
-pluginManagement {
-    repositories {
-        google()
-        maven { url 'https://maven.aliyun.com/repository/public' }
-        gradlePluginPortal()
-    }
-}
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories {
-        google()
-        maven { url 'https://maven.aliyun.com/repository/public' }
-    }
-}
-rootProject.name = "AcousticSonar"
-include ':app'
-EOF
-          fi
+          def find_file(pattern):
+              matches = glob.glob(pattern, recursive=True)
+              matches = [m for m in matches if not any(part.startswith('.') for part in m.split(os.sep))]
+              return matches[0] if matches else None
 
-          # 2. Update app/build.gradle
-          APP_GRADLE=$(find . -path "*/app/build.gradle" | head -n 1)
-          if [ -n "$APP_GRADLE" ]; then
-            cat << 'EOF' > "$APP_GRADLE"
-plugins {
-    id 'com.android.application'
-}
+          # 1. settings.gradle
+          settings_path = find_file("**/settings.gradle")
+          if settings_path:
+              with open(settings_path, 'w', encoding='utf-8') as f:
+                  f.write('''pluginManagement {
+              repositories {
+                  google()
+                  maven { url 'https://maven.aliyun.com/repository/public' }
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  maven { url 'https://maven.aliyun.com/repository/public' }
+              }
+          }
+          rootProject.name = "AcousticSonar"
+          include ':app'
+          ''')
 
-android {
-    namespace 'ir.gapgpt.acousticsonar'
-    compileSdk 35
+          # 2. app/build.gradle
+          gradle_path = find_file("**/app/build.gradle")
+          if gradle_path:
+              with open(gradle_path, 'w', encoding='utf-8') as f:
+                  f.write('''plugins {
+              id 'com.android.application'
+          }
 
-    defaultConfig {
-        applicationId "ir.gapgpt.acousticsonar"
-        minSdk 24
-        targetSdk 35
-        versionCode 1
-        versionName "1.0"
-    }
+          android {
+              namespace 'ir.gapgpt.acousticsonar'
+              compileSdk 35
 
-    buildTypes {
-        release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-        }
-    }
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
-}
+              defaultConfig {
+                  applicationId "ir.gapgpt.acousticsonar"
+                  minSdk 24
+                  targetSdk 35
+                  versionCode 1
+                  versionName "1.0"
+              }
 
-dependencies {
-    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
-    implementation 'androidx.appcompat:appcompat:1.7.0'
-    implementation 'androidx.webkit:webkit:1.12.1'
-    implementation 'androidx.activity:activity:1.9.3'
-    implementation 'androidx.core:core:1.13.1'
-    modules {
-        module("org.jetbrains.kotlin:kotlin-stdlib-jdk7") {
-            replacedBy("org.jetbrains.kotlin:kotlin-stdlib", "kotlin-stdlib-jdk7 is superseded by kotlin-stdlib")
-        }
-        module("org.jetbrains.kotlin:kotlin-stdlib-jdk8") {
-            replacedBy("org.jetbrains.kotlin:kotlin-stdlib", "kotlin-stdlib-jdk8 is superseded by kotlin-stdlib")
-        }
-    }
-}
-EOF
-          fi
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
 
-          # 3. Update MainActivity.java (Secure Asset Loader for mic capture)
-          MAIN_ACTIVITY=$(find . -name "MainActivity.java" | head -n 1)
-          if [ -n "$MAIN_ACTIVITY" ]; then
-            cat << 'EOF' > "$MAIN_ACTIVITY"
-package ir.gapgpt.acousticsonar;
+          dependencies {
+              implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+              implementation 'androidx.appcompat:appcompat:1.7.0'
+              implementation 'androidx.webkit:webkit:1.12.1'
+              implementation 'androidx.activity:activity:1.9.3'
+              implementation 'androidx.core:core:1.13.1'
+              modules {
+                  module("org.jetbrains.kotlin:kotlin-stdlib-jdk7") {
+                      replacedBy("org.jetbrains.kotlin:kotlin-stdlib", "kotlin-stdlib-jdk7 is superseded by kotlin-stdlib")
+                  }
+                  module("org.jetbrains.kotlin:kotlin-stdlib-jdk8") {
+                      replacedBy("org.jetbrains.kotlin:kotlin-stdlib", "kotlin-stdlib-jdk8 is superseded by kotlin-stdlib")
+                  }
+              }
+          }
+          ''')
 
-import android.Manifest;
-import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.net.Uri;
-import android.os.Bundle;
-import android.webkit.JavascriptInterface;
-import android.webkit.PermissionRequest;
-import android.webkit.ValueCallback;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.ContextCompat;
-import androidx.webkit.WebViewAssetLoader;
-import androidx.webkit.WebViewClientCompat;
+          # 3. MainActivity.java
+          main_java = find_file("**/MainActivity.java")
+          if main_java:
+              with open(main_java, 'w', encoding='utf-8') as f:
+                  f.write('''package ir.gapgpt.acousticsonar;
 
-public class MainActivity extends AppCompatActivity {
-    private WebView webView;
-    private ValueCallback<Uri[]> fileUploadCallback;
-    private static final String APP_ORIGIN = "https://appassets.androidplatform.net";
-    private static final String START_URL = APP_ORIGIN + "/assets/index.html";
+          import android.Manifest;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.webkit.PermissionRequest;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebResourceRequest;
+          import android.webkit.WebResourceResponse;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import androidx.activity.result.ActivityResultLauncher;
+          import androidx.activity.result.contract.ActivityResultContracts;
+          import androidx.appcompat.app.AppCompatActivity;
+          import androidx.core.content.ContextCompat;
+          import androidx.webkit.WebViewAssetLoader;
+          import androidx.webkit.WebViewClientCompat;
 
-    private final ActivityResultLauncher<String> requestPermissionLauncher =
-            registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {});
+          public class MainActivity extends AppCompatActivity {
+              private WebView webView;
+              private ValueCallback<Uri[]> fileUploadCallback;
+              private static final String APP_ORIGIN = "https://appassets.androidplatform.net";
+              private static final String START_URL = APP_ORIGIN + "/assets/index.html";
 
-    private final ActivityResultLauncher<Intent> fileChooserLauncher =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-                if (fileUploadCallback != null) {
-                    Uri[] results = null;
-                    if (result.getResultCode() == RESULT_OK && result.getData() != null) {
-                        Uri dataUri = result.getData().getData();
-                        if (dataUri != null) {
-                            results = new Uri[]{dataUri};
-                        }
-                    }
-                    fileUploadCallback.onReceiveValue(results);
-                    fileUploadCallback = null;
-                }
-            });
+              private final ActivityResultLauncher<String> requestPermissionLauncher =
+                      registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {});
 
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+              private final ActivityResultLauncher<Intent> fileChooserLauncher =
+                      registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                          if (fileUploadCallback != null) {
+                              Uri[] results = null;
+                              if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                                  Uri dataUri = result.getData().getData();
+                                  if (dataUri != null) {
+                                      results = new Uri[]{dataUri};
+                                  }
+                              }
+                              fileUploadCallback.onReceiveValue(results);
+                              fileUploadCallback = null;
+                          }
+                      });
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO);
-        }
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
 
-        webView = new WebView(this);
-        setContentView(webView);
+                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO);
+                  }
 
-        final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
-                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
-                .build();
+                  webView = new WebView(this);
+                  setContentView(webView);
 
-        WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
-        settings.setMediaPlaybackRequiresUserGesture(false);
+                  final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
+                          .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                          .build();
 
-        webView.setWebViewClient(new WebViewClientCompat() {
-            @Override
-            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                return assetLoader.shouldInterceptRequest(request.getUrl());
-            }
-        });
+                  WebSettings settings = webView.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setAllowFileAccess(false);
+                  settings.setAllowContentAccess(false);
+                  settings.setMediaPlaybackRequiresUserGesture(false);
 
-        webView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public void onPermissionRequest(final PermissionRequest request) {
-                runOnUiThread(() -> {
-                    request.grant(request.getResources());
-                });
-            }
+                  webView.setWebViewClient(new WebViewClientCompat() {
+                      @Override
+                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                          return assetLoader.shouldInterceptRequest(request.getUrl());
+                      }
+                  });
 
-            @Override
-            public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
-                fileUploadCallback = filePathCallback;
-                Intent intent = fileChooserParams.createIntent();
-                try {
-                    fileChooserLauncher.launch(intent);
-                } catch (Exception e) {
-                    fileUploadCallback = null;
-                    return false;
-                }
-                return true;
-            }
-        });
+                  webView.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onPermissionRequest(final PermissionRequest request) {
+                          runOnUiThread(() -> {
+                              request.grant(request.getResources());
+                          });
+                      }
 
-        webView.loadUrl(START_URL);
-    }
-}
-EOF
-          fi
+                      @Override
+                      public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+                          fileUploadCallback = filePathCallback;
+                          Intent intent = fileChooserParams.createIntent();
+                          try {
+                              fileChooserLauncher.launch(intent);
+                          } catch (Exception e) {
+                              fileUploadCallback = null;
+                              return false;
+                          }
+                          return true;
+                      }
+                  });
 
-          # 4. Update index.html (Audio with safe fallback)
-          INDEX_HTML=$(find . -path "*/assets/index.html" | head -n 1)
-          if [ -n "$INDEX_HTML" ]; then
-            cat << 'EOF' > "$INDEX_HTML"
-<!DOCTYPE html>
-<html lang="fa" dir="rtl">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>سامانه سونوگرافی حرکتی</title>
-    <style>
-        body { font-family: Tahoma, sans-serif; background: #0f111a; color: #eceff4; margin: 0; padding: 16px; text-align: center; }
-        h2 { color: #88c0d0; margin-bottom: 20px; font-size: 19px; }
-        .card { background: #1a1c25; padding: 18px; margin: 14px 0; border-radius: 12px; border: 1px solid #2e3440; box-shadow: 0 4px 10px rgba(0,0,0,0.4); }
-        button { background: #5e81ac; color: white; border: none; padding: 12px 22px; margin: 6px; border-radius: 8px; font-size: 15px; font-weight: bold; cursor: pointer; transition: 0.2s; }
-        button:active { transform: scale(0.97); }
-        .btn-sonar { background: #81a1c1; }
-        .btn-active { background: #a3be8c !important; color: #2e3440 !important; }
-        #status { margin-top: 10px; font-size: 14px; color: #d8dee9; min-height: 20px; }
-        #gestureLog { font-size: 15px; font-weight: bold; color: #ebcb8b; margin-top: 10px; }
-        .meter-box { width: 100%; background: #2e3440; height: 14px; border-radius: 7px; overflow: hidden; margin-top: 12px; }
-        #meterBar { width: 0%; height: 100%; background: #a3be8c; transition: width 0.1s ease; }
-        input[type="file"] { display: none; }
-    </style>
-</head>
-<body>
-    <h2>سامانه سونوگرافی حرکتی (Acoustic Sonar)</h2>
+                  webView.loadUrl(START_URL);
+              }
+          }
+          ''')
 
-    <div class="card">
-        <h3>🎵 موزیک پلیر</h3>
-        <button onclick="document.getElementById('audioFileInput').click()">افزودن فایل صوتی</button>
-        <input type="file" id="audioFileInput" accept="audio/*" onchange="handleFileSelect(event)">
-        <div style="margin-top: 10px;">
-            <button onclick="togglePlay()" id="btnPlayPause">پخش (Play)</button>
-        </div>
-        <div id="status">فایلی انتخاب نشده است.</div>
-        <audio id="musicPlayer" loop></audio>
-    </div>
+          # 4. index.html
+          html_path = find_file("**/assets/index.html")
+          if html_path:
+              with open(html_path, 'w', encoding='utf-8') as f:
+                  f.write('''<!DOCTYPE html>
+          <html lang="fa" dir="rtl">
+          <head>
+              <meta charset="UTF-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1.0">
+              <title>سامانه سونوگرافی حرکتی</title>
+              <style>
+                  body { font-family: Tahoma, sans-serif; background: #0f111a; color: #eceff4; margin: 0; padding: 16px; text-align: center; }
+                  h2 { color: #88c0d0; margin-bottom: 20px; font-size: 19px; }
+                  .card { background: #1a1c25; padding: 18px; margin: 14px 0; border-radius: 12px; border: 1px solid #2e3440; box-shadow: 0 4px 10px rgba(0,0,0,0.4); }
+                  button { background: #5e81ac; color: white; border: none; padding: 12px 22px; margin: 6px; border-radius: 8px; font-size: 15px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+                  button:active { transform: scale(0.97); }
+                  .btn-sonar { background: #81a1c1; }
+                  .btn-active { background: #a3be8c !important; color: #2e3440 !important; }
+                  #status { margin-top: 10px; font-size: 14px; color: #d8dee9; min-height: 20px; }
+                  #gestureLog { font-size: 15px; font-weight: bold; color: #ebcb8b; margin-top: 10px; }
+                  .meter-box { width: 100%; background: #2e3440; height: 14px; border-radius: 7px; overflow: hidden; margin-top: 12px; }
+                  #meterBar { width: 0%; height: 100%; background: #a3be8c; transition: width 0.1s ease; }
+                  input[type="file"] { display: none; }
+              </style>
+          </head>
+          <body>
+              <h2>سامانه سونوگرافی حرکتی (Acoustic Sonar)</h2>
 
-    <div class="card">
-        <h3>📡 سنسور اولتراسونیک داپلر</h3>
-        <button id="btnSonar" class="btn-sonar" onclick="toggleSonar()">روشن کردن سنسور صوتی</button>
-        <div class="meter-box">
-            <div id="meterBar"></div>
-        </div>
-        <div id="gestureLog">سنسور خاموش است</div>
-    </div>
+              <div class="card">
+                  <h3>🎵 موزیک پلیر</h3>
+                  <button onclick="document.getElementById('audioFileInput').click()">افزودن فایل صوتی</button>
+                  <input type="file" id="audioFileInput" accept="audio/*" onchange="handleFileSelect(event)">
+                  <div style="margin-top: 10px;">
+                      <button onclick="togglePlay()" id="btnPlayPause">پخش (Play)</button>
+                  </div>
+                  <div id=\"status\">فایلی انتخاب نشده است.</div>
+                  <audio id="musicPlayer" loop></audio>
+              </div>
 
-    <script>
-        let audioCtx = null;
-        let micStream = null;
-        let txOsc = null;
-        let analyser = null;
-        let isSonarRunning = false;
-        let pilotFreq = 19000;
-        let targetBin = 0;
-        let lastGestureTime = 0;
-        const music = document.getElementById('musicPlayer');
-        let audioBlobUrl = null;
+              <div class="card">
+                  <h3>📡 سنسور اولتراسونیک داپلر</h3>
+                  <button id="btnSonar" class="btn-sonar" onclick="toggleSonar()">روشن کردن سنسور صوتی</button>
+                  <div class="meter-box">
+                      <div id="meterBar"></div>
+                  </div>
+                  <div id="gestureLog">سنسور خاموش است</div>
+              </div>
 
-        function handleFileSelect(event) {
-            const file = event.target.files[0];
-            if (!file) return;
-            if (audioBlobUrl) URL.revokeObjectURL(audioBlobUrl);
-            audioBlobUrl = URL.createObjectURL(file);
-            music.src = audioBlobUrl;
-            document.getElementById('status').innerText = 'فایل صوتی بارگذاری شد: ' + file.name;
-        }
+              <script>
+                  let audioCtx = null;
+                  let micStream = null;
+                  let txOsc = null;
+                  let analyser = null;
+                  let isSonarRunning = false;
+                  let pilotFreq = 19000;
+                  let targetBin = 0;
+                  let lastGestureTime = 0;
+                  const music = document.getElementById('musicPlayer');
+                  let audioBlobUrl = null;
 
-        function togglePlay() {
-            if (!music.src) {
-                document.getElementById('status').innerText = 'ابتدا یک فایل صوتی انتخاب کنید.';
-                return;
-            }
-            if (music.paused) {
-                music.play().then(() => {
-                    document.getElementById('btnPlayPause').innerText = 'توقف (Pause)';
-                }).catch(e => console.error(e));
-            } else {
-                music.pause();
-                document.getElementById('btnPlayPause').innerText = 'پخش (Play)';
-            }
-        }
+                  function handleFileSelect(event) {
+                      const file = event.target.files[0];
+                      if (!file) return;
+                      if (audioBlobUrl) URL.revokeObjectURL(audioBlobUrl);
+                      audioBlobUrl = URL.createObjectURL(file);
+                      music.src = audioBlobUrl;
+                      document.getElementById('status').innerText = 'فایل صوتی بارگذاری شد: ' + file.name;
+                  }
 
-        async function toggleSonar() {
-            const btn = document.getElementById('btnSonar');
-            const log = document.getElementById('gestureLog');
+                  function togglePlay() {
+                      if (!music.src) {
+                          document.getElementById('status').innerText = 'ابتدا یک فایل صوتی انتخاب کنید.';
+                          return;
+                      }
+                      if (music.paused) {
+                          music.play().then(() => {
+                              document.getElementById('btnPlayPause').innerText = 'توقف (Pause)';
+                          }).catch(e => console.error(e));
+                      } else {
+                          music.pause();
+                          document.getElementById('btnPlayPause').innerText = 'پخش (Play)';
+                      }
+                  }
 
-            if (isSonarRunning) {
-                stopSonar();
-                btn.innerText = 'روشن کردن سنسور صوتی';
-                btn.classList.remove('btn-active');
-                log.innerText = 'سنسور خاموش شد.';
-                return;
-            }
+                  async function toggleSonar() {
+                      const btn = document.getElementById('btnSonar');
+                      const log = document.getElementById('gestureLog');
 
-            try {
-                // دریافت میکروفون با تلاش امن و بدون قفل کردن درایور
-                try {
-                    micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                } catch (firstErr) {
-                    micStream = await navigator.mediaDevices.getUserMedia({
-                        audio: { echoCancellation: false }
-                    });
-                }
+                      if (isSonarRunning) {
+                          stopSonar();
+                          btn.innerText = 'روشن کردن سنسور صوتی';
+                          btn.classList.remove('btn-active');
+                          log.innerText = 'سنسور خاموش شد.';
+                          return;
+                      }
 
-                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-                if (audioCtx.state === 'suspended') {
-                    await audioCtx.resume();
-                }
+                      try {
+                          try {
+                              micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                          } catch (firstErr) {
+                              micStream = await navigator.mediaDevices.getUserMedia({
+                                  audio: { echoCancellation: false }
+                              });
+                          }
 
-                const micSource = audioCtx.createMediaStreamSource(micStream);
-                analyser = audioCtx.createAnalyser();
-                analyser.fftSize = 2048;
-                analyser.smoothingTimeConstant = 0.3;
-                micSource.connect(analyser);
+                          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                          if (audioCtx.state === 'suspended') {
+                              await audioCtx.resume();
+                          }
 
-                const sampleRate = audioCtx.sampleRate;
-                targetBin = Math.round(pilotFreq / (sampleRate / analyser.fftSize));
+                          const micSource = audioCtx.createMediaStreamSource(micStream);
+                          analyser = audioCtx.createAnalyser();
+                          analyser.fftSize = 2048;
+                          analyser.smoothingTimeConstant = 0.3;
+                          micSource.connect(analyser);
 
-                // روشن کردن نوسان‌ساز فراصوت
-                txOsc = audioCtx.createOscillator();
-                const gainNode = audioCtx.createGain();
-                txOsc.type = 'sine';
-                txOsc.frequency.setValueAtTime(pilotFreq, audioCtx.currentTime);
-                gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
-                txOsc.connect(gainNode);
-                gainNode.connect(audioCtx.destination);
-                txOsc.start();
+                          const sampleRate = audioCtx.sampleRate;
+                          targetBin = Math.round(pilotFreq / (sampleRate / analyser.fftSize));
 
-                isSonarRunning = true;
-                btn.innerText = 'سنسور روشن است (خاموش کردن)';
-                btn.classList.add('btn-active');
-                log.innerText = 'در حال پایش حرکت دست...';
+                          txOsc = audioCtx.createOscillator();
+                          const gainNode = audioCtx.createGain();
+                          txOsc.type = 'sine';
+                          txOsc.frequency.setValueAtTime(pilotFreq, audioCtx.currentTime);
+                          gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                          txOsc.connect(gainNode);
+                          gainNode.connect(audioCtx.destination);
+                          txOsc.start();
 
-                requestAnimationFrame(processDoppler);
-            } catch (err) {
-                stopSonar();
-                btn.innerText = 'روشن کردن سنسور صوتی';
-                btn.classList.remove('btn-active');
-                log.innerText = 'خطا در دسترسی میکروفون: ' + (err.message || err.name);
-            }
-        }
+                          isSonarRunning = true;
+                          btn.innerText = 'سنسور روشن است (خاموش کردن)';
+                          btn.classList.add('btn-active');
+                          log.innerText = 'در حال پایش حرکت دست...';
 
-        function stopSonar() {
-            isSonarRunning = false;
-            if (txOsc) {
-                try { txOsc.stop(); txOsc.disconnect(); } catch (e) {}
-                txOsc = null;
-            }
-            if (micStream) {
-                try { micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
-                micStream = null;
-            }
-            if (audioCtx) {
-                try { audioCtx.close(); } catch (e) {}
-                audioCtx = null;
-            }
-            document.getElementById('meterBar').style.width = '0%';
-        }
+                          requestAnimationFrame(processDoppler);
+                      } catch (err) {
+                          stopSonar();
+                          btn.innerText = 'روشن کردن سنسور صوتی';
+                          btn.classList.remove('btn-active');
+                          log.innerText = 'خطا در دسترسی میکروفون: ' + (err.message || err.name);
+                      }
+                  }
 
-        function processDoppler() {
-            if (!isSonarRunning || !analyser) return;
+                  function stopSonar() {
+                      isSonarRunning = false;
+                      if (txOsc) {
+                          try { txOsc.stop(); txOsc.disconnect(); } catch (e) {}
+                          txOsc = null;
+                      }
+                      if (micStream) {
+                          try { micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+                          micStream = null;
+                      }
+                      if (audioCtx) {
+                          try { audioCtx.close(); } catch (e) {}
+                          audioCtx = null;
+                      }
+                      document.getElementById('meterBar').style.width = '0%';
+                  }
 
-            const bufferLength = analyser.frequencyBinCount;
-            const freqData = new Uint8Array(bufferLength);
-            analyser.getByteFrequencyData(freqData);
+                  function processDoppler() {
+                      if (!isSonarRunning || !analyser) return;
 
-            let leftEnergy = 0;
-            let rightEnergy = 0;
-            const span = 4;
+                      const bufferLength = analyser.frequencyBinCount;
+                      const freqData = new Uint8Array(bufferLength);
+                      analyser.getByteFrequencyData(freqData);
 
-            for (let i = 1; i <= span; i++) {
-                if (targetBin - i >= 0) leftEnergy += freqData[targetBin - i];
-                if (targetBin + i < bufferLength) rightEnergy += freqData[targetBin + i];
-            }
+                      let leftEnergy = 0;
+                      let rightEnergy = 0;
+                      const span = 4;
 
-            const motionEnergy = Math.max(leftEnergy, rightEnergy);
-            const barPercent = Math.min(100, (motionEnergy / (span * 255)) * 350);
-            document.getElementById('meterBar').style.width = barPercent + '%';
+                      for (let i = 1; i <= span; i++) {
+                          if (targetBin - i >= 0) leftEnergy += freqData[targetBin - i];
+                          if (targetBin + i < bufferLength) rightEnergy += freqData[targetBin + i];
+                      }
 
-            const now = Date.now();
-            const threshold = 160;
+                      const motionEnergy = Math.max(leftEnergy, rightEnergy);
+                      const barPercent = Math.min(100, (motionEnergy / (span * 255)) * 350);
+                      document.getElementById('meterBar').style.width = barPercent + '%';
 
-            if (motionEnergy > threshold && (now - lastGestureTime > 1200)) {
-                lastGestureTime = now;
-                onHandMotionDetected();
-            }
+                      const now = Date.now();
+                      const threshold = 160;
 
-            requestAnimationFrame(processDoppler);
-        }
+                      if (motionEnergy > threshold && (now - lastGestureTime > 1200)) {
+                          lastGestureTime = now;
+                          onHandMotionDetected();
+                      }
 
-        function onHandMotionDetected() {
-            const log = document.getElementById('gestureLog');
-            log.innerText = '👋 حرکت دست تشخیص داده شد!';
-            log.style.color = '#a3be8c';
+                      requestAnimationFrame(processDoppler);
+                  }
 
-            togglePlay();
+                  function onHandMotionDetected() {
+                      const log = document.getElementById('gestureLog');
+                      log.innerText = '👋 حرکت دست تشخیص داده شد!';
+                      log.style.color = '#a3be8c';
 
-            setTimeout(() => {
-                if (isSonarRunning) {
-                    log.innerText = 'در حال پایش حرکت دست...';
-                    log.style.color = '#ebcb8b';
-                }
-            }, 1000);
-        }
-    </script>
-</body>
-</html>
-EOF
-          fi
+                      togglePlay();
+
+                      setTimeout(() => {
+                          if (isSonarRunning) {
+                              log.innerText = 'در حال پایش حرکت دست...';
+                              log.style.color = '#ebcb8b';
+                          }
+                      }, 1000);
+                  }
+              </script>
+          </body>
+          </html>''')
+          print("All project files successfully patched!")
+          PATCH_SCRIPT
 
       - name: Build Debug APK
         run: |
