@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">سونار صوتی</string>
-    <string name="microphone_permission_denied">برای استفاده از میکروفون، مجوز ضبط صدا لازم است.</string>
-    <string name="audio_open_failed">باز کردن فایل صوتی ناموفق بود.</string>
-</resources>
