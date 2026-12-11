@@ -39,13 +39,13 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           rm -rf "$HOME/.gradle/init.d"
-
+          
           # 1. settings.gradle
           cat << 'EOF' > settings.gradle
           pluginManagement {
               repositories {
                   google()
-                  maven { url 'https://maven.aliyun.com/repository/public' }
+                  mavenCentral()
                   gradlePluginPortal()
               }
           }
@@ -53,7 +53,7 @@ jobs:
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
                   google()
-                  maven { url 'https://maven.aliyun.com/repository/public' }
+                  mavenCentral()
               }
           }
           rootProject.name = "AcousticSonar"
@@ -66,11 +66,9 @@ jobs:
           plugins {
               id 'com.android.application'
           }
-
           android {
               namespace 'ir.gapgpt.acousticsonar'
               compileSdk 35
-
               defaultConfig {
                   applicationId "ir.gapgpt.acousticsonar"
                   minSdk 24
@@ -78,7 +76,6 @@ jobs:
                   versionCode 1
                   versionName "1.0"
               }
-
               buildTypes {
                   release {
                       minifyEnabled false
@@ -90,7 +87,6 @@ jobs:
                   targetCompatibility JavaVersion.VERSION_17
               }
           }
-
           dependencies {
               implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
               implementation 'androidx.appcompat:appcompat:1.7.0'
@@ -113,11 +109,9 @@ jobs:
           cat << 'EOF' > app/src/main/AndroidManifest.xml
           <?xml version="1.0" encoding="utf-8"?>
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
               <uses-permission android:name="android.permission.RECORD_AUDIO" />
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-
               <application
                   android:allowBackup="true"
                   android:label="Acoustic Sonar"
@@ -132,7 +126,6 @@ jobs:
                       </intent-filter>
                   </activity>
               </application>
-
           </manifest>
           EOF
 
@@ -175,6 +168,7 @@ jobs:
               private AudioRecord audioRecord;
               private Thread sonarThread;
               private volatile boolean isRunning = false;
+
               private final int SAMPLE_RATE = 44100;
               private final double PILOT_FREQ = 19000.0;
               private long lastGestureTime = 0;
@@ -214,7 +208,6 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-
                   webView = new WebView(this);
                   setContentView(webView);
 
@@ -276,7 +269,6 @@ jobs:
                   double omega = (2.0 * Math.PI * k) / length;
                   double coeff = 2.0 * Math.cos(omega);
                   double q0 = 0, q1 = 0, q2 = 0;
-
                   for (int i = 0; i < length; i++) {
                       q0 = coeff * q1 - q2 + data[i];
                       q2 = q1;
@@ -322,8 +314,8 @@ jobs:
                           audioTrack.write(tone, 0, tone.length);
                           audioTrack.setLoopPoints(0, toneSamples, -1);
                           audioTrack.play();
-                          audioRecord.startRecording();
 
+                          audioRecord.startRecording();
                           runOnUiThread(() -> webView.evaluateJavascript("window.updateSonarUI(true);", null));
 
                           short[] audioBuffer = new short[1024];
@@ -335,15 +327,15 @@ jobs:
                                   double carrierEnergy = computeGoertzelEnergy(audioBuffer, read, PILOT_FREQ);
                                   double dopplerLeft = computeGoertzelEnergy(audioBuffer, read, PILOT_FREQ - 200);
                                   double dopplerRight = computeGoertzelEnergy(audioBuffer, read, PILOT_FREQ + 200);
-                                  double motionEnergy = (dopplerLeft + dopplerRight) / 2.0;
 
+                                  double motionEnergy = (dopplerLeft + dopplerRight) / 2.0;
                                   double dopplerRatio = motionEnergy / (carrierEnergy + 1000.0);
+
                                   baselineMovement = (baselineMovement * 0.8) + (dopplerRatio * 0.2);
                                   double diff = Math.max(0, dopplerRatio - baselineMovement);
-
                                   final int progress = (int) Math.min(100, diff * 350);
-                                  long now = System.currentTimeMillis();
 
+                                  long now = System.currentTimeMillis();
                                   runOnUiThread(() -> webView.evaluateJavascript("window.updateMeter(" + progress + ");", null));
 
                                   if (progress > 45) {
@@ -426,7 +418,6 @@ jobs:
           </head>
           <body>
               <h2>سامانه سونوگرافی حرکتی (Acoustic Sonar)</h2>
-
               <div class="card">
                   <h3>🎵 موزیک پلیر</h3>
                   <button onclick="document.getElementById('audioFileInput').click()">➕ افزودن آهنگ‌ها</button>
@@ -439,7 +430,6 @@ jobs:
                   <div class="playlist" id="playlistBox"></div>
                   <audio id="musicPlayer"></audio>
               </div>
-
               <div class="card">
                   <h3>📡 سنسور اولتراسونیک داپلر</h3>
                   <button id="btnSonar" class="btn-sonar" onclick="toggleSonarNative()">روشن کردن سنسور صوتی</button>
@@ -453,14 +443,12 @@ jobs:
                       🖐🖐 <b>دو تکان سریع دست:</b> رفتن به آهنگ بعدی (Next)
                   </div>
               </div>
-
               <script>
                   const music = document.getElementById('musicPlayer');
                   let tracks = [];
                   let currentIndex = 0;
                   let db = null;
 
-                  // ۱. راه‌اندازی IndexedDB برای ذخیره همیشگی آهنگ‌ها
                   const req = indexedDB.open('AcousticSonarDB', 1);
                   req.onupgradeneeded = e => {
                       db = e.target.result;
@@ -494,7 +482,6 @@ jobs:
                       if (!files || files.length === 0) return;
                       const tx = db.transaction('tracks', 'readwrite');
                       const store = tx.objectStore('tracks');
-
                       for (let file of files) {
                           store.add({ name: file.name, blob: file });
                       }
@@ -542,7 +529,6 @@ jobs:
                       currentIndex = (currentIndex + 1) % tracks.length;
                       selectTrack(currentIndex, true);
                   }
-
                   music.onended = playNext;
 
                   function toggleSonarNative() {
@@ -592,3 +578,22 @@ jobs:
 
                   window.updateSonarError = function(msg) {
                       const log = document.getElementById('gestureLog');
+                      log.innerText = 'خطا: ' + msg;
+                      log.style.color = '#bf616a';
+                  };
+              </script>
+          </body>
+          </html>
+          EOF
+
+      - name: Build APK with Gradle
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: "**/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
