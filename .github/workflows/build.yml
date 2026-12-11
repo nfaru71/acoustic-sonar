@@ -66,7 +66,7 @@ jobs:
           "
           fi
 
-          # 2. اصلاح app/build.gradle
+          # 2. تنظیم app/build.gradle
           APP_GRADLE=$(find . -path "*/app/build.gradle" | head -n 1)
           if [ -n "$APP_GRADLE" ]; then
             python3 -c "
@@ -119,7 +119,7 @@ jobs:
           "
           fi
 
-          # 3. اصلاح کامل MainActivity.java با WebViewAssetLoader (محیط امن HTTPS)
+          # 3. اصلاح MainActivity.java
           MAIN_ACTIVITY=$(find . -name "MainActivity.java" | head -n 1)
           if [ -n "$MAIN_ACTIVITY" ]; then
             python3 -c "
@@ -135,8 +135,6 @@ jobs:
           import android.webkit.PermissionRequest;
           import android.webkit.ValueCallback;
           import android.webkit.WebChromeClient;
-          import android.webkit.WebResourceRequest;
-          import android.webkit.WebResourceResponse;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
@@ -144,26 +142,15 @@ jobs:
           import androidx.activity.result.contract.ActivityResultContracts;
           import androidx.appcompat.app.AppCompatActivity;
           import androidx.core.content.ContextCompat;
-          import androidx.webkit.WebViewAssetLoader;
           import java.io.ByteArrayOutputStream;
           import java.io.InputStream;
 
           public class MainActivity extends AppCompatActivity {
               private WebView webView;
               private ValueCallback<Uri[]> fileUploadCallback;
-              private PermissionRequest pendingPermissionRequest;
 
               private final ActivityResultLauncher<String> requestPermissionLauncher =
-                      registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {
-                          if (pendingPermissionRequest != null) {
-                              if (isGranted) {
-                                  pendingPermissionRequest.grant(pendingPermissionRequest.getResources());
-                              } else {
-                                  pendingPermissionRequest.deny();
-                              }
-                              pendingPermissionRequest = null;
-                          }
-                      });
+                      registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {});
 
               private final ActivityResultLauncher<Intent> fileChooserLauncher =
                       registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -208,36 +195,21 @@ jobs:
                       requestPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO);
                   }
 
-                  final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
-                          .addPathHandler(\"/assets/\", new WebViewAssetLoader.AssetsPathHandler(this))
-                          .build();
-
                   webView = new WebView(this);
                   setContentView(webView);
 
                   WebSettings settings = webView.getSettings();
                   settings.setJavaScriptEnabled(true);
                   settings.setDomStorageEnabled(true);
-                  settings.setAllowFileAccess(false);
+                  settings.setAllowFileAccess(true);
                   settings.setMediaPlaybackRequiresUserGesture(false);
 
-                  webView.setWebViewClient(new WebViewClient() {
-                      @Override
-                      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                          return assetLoader.shouldInterceptRequest(request.getUrl());
-                      }
-                  });
-
+                  webView.setWebViewClient(new WebViewClient());
                   webView.setWebChromeClient(new WebChromeClient() {
                       @Override
                       public void onPermissionRequest(final PermissionRequest request) {
                           runOnUiThread(() -> {
-                              if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                                  request.grant(request.getResources());
-                              } else {
-                                  pendingPermissionRequest = request;
-                                  requestPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO);
-                              }
+                              request.grant(request.getResources());
                           });
                       }
 
@@ -265,7 +237,7 @@ jobs:
                       }
                   }, \"AndroidAudio\");
 
-                  webView.loadUrl(\"https://appassets.androidplatform.net/assets/index.html\");
+                  webView.loadUrl(\"file:///android_asset/index.html\");
               }
           }
           '''
@@ -274,7 +246,7 @@ jobs:
           "
           fi
 
-          # 4. اصلاح index.html با هندلینگ کامل سخت‌افزار صوتی و فرکانس بهینه
+          # 4. اصلاح index.html: درخواست ساده و بدون تضاد میکروفون
           INDEX_HTML=$(find . -path "*/assets/index.html" | head -n 1)
           if [ -n "$INDEX_HTML" ]; then
             python3 -c "
@@ -307,7 +279,7 @@ jobs:
                   <button onclick=\"triggerAudioPick()\">افزودن فایل صوتی</button>
                   <input type=\"file\" id=\"audioFileInput\" accept=\"audio/*\" onchange=\"handleFileSelect(event)\">
                   <div style=\"margin-top: 10px;\">
-                      <button onclick=\"togglePlay()\" id=\"btnPlayPause\">پخش (Play)</button>
+                      <button onclick=\"togglePlay()\" id=\"btnPlayPause\">پخش / مکث</button>
                   </div>
                   <div id=\"status\">فایلی انتخاب نشده است.</div>
                   <audio id=\"musicPlayer\" loop></audio>
@@ -369,4 +341,187 @@ jobs:
                   };
 
                   function togglePlay() {
-                      if (!music.src)
+                      if (!music.src) {
+                          document.getElementById('status').innerText = 'لطفاً ابتدا یک فایل صوتی انتخاب کنید.';
+                          return;
+                      }
+                      if (music.paused) {
+                          music.play();
+                          document.getElementById('btnPlayPause').innerText = 'توقف (Pause)';
+                      } else {
+                          music.pause();
+                          document.getElementById('btnPlayPause').innerText = 'پخش (Play)';
+                      }
+                  }
+
+                  async function toggleSonar() {
+                      const btn = document.getElementById('btnSonar');
+                      const log = document.getElementById('gestureLog');
+
+                      if (isSonarRunning) {
+                          stopSonar();
+                          btn.innerText = 'روشن کردن سنسور صوتی';
+                          btn.classList.remove('btn-active');
+                          log.innerText = 'سنسور خاموش شد.';
+                          return;
+                      }
+
+                      try {
+                          // برای جلوگیری از خطای Could not start audio source در اندروید، درخواست پیش‌فرض تمیز ارسال می‌شود
+                          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+                          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                          if (audioCtx.state === 'suspended') {
+                              await audioCtx.resume();
+                          }
+
+                          const micSource = audioCtx.createMediaStreamSource(micStream);
+                          analyser = audioCtx.createAnalyser();
+                          analyser.fftSize = 2048;
+                          analyser.smoothingTimeConstant = 0.3;
+                          micSource.connect(analyser);
+
+                          const sampleRate = audioCtx.sampleRate;
+                          targetBin = Math.round(pilotFreq / (sampleRate / analyser.fftSize));
+
+                          // انتشار موج فراصوت پس از آماده‌سازی بدون تداخل ورودی
+                          txOsc = audioCtx.createOscillator();
+                          const gainNode = audioCtx.createGain();
+                          txOsc.type = 'sine';
+                          txOsc.frequency.setValueAtTime(pilotFreq, audioCtx.currentTime);
+                          gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                          txOsc.connect(gainNode);
+                          gainNode.connect(audioCtx.destination);
+                          txOsc.start();
+
+                          isSonarRunning = true;
+                          btn.innerText = 'سنسور روشن است (خاموش کردن)';
+                          btn.classList.add('btn-active');
+                          log.innerText = 'در حال پایش حرکت دست...';
+
+                          requestAnimationFrame(processDoppler);
+                      } catch (err) {
+                          stopSonar();
+                          btn.innerText = 'روشن کردن سنسور صوتی';
+                          btn.classList.remove('btn-active');
+                          log.innerText = 'خطا در دسترسی میکروفون: ' + (err.message || err.name);
+                      }
+                  }
+
+                  function stopSonar() {
+                      isSonarRunning = false;
+                      if (txOsc) {
+                          try { txOsc.stop(); txOsc.disconnect(); } catch (e) {}
+                          txOsc = null;
+                      }
+                      if (micStream) {
+                          try { micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+                          micStream = null;
+                      }
+                      if (audioCtx) {
+                          try { audioCtx.close(); } catch (e) {}
+                          audioCtx = null;
+                      }
+                      document.getElementById('meterBar').style.width = '0%';
+                  }
+
+                  function processDoppler() {
+                      if (!isSonarRunning || !analyser) return;
+
+                      const bufferLength = analyser.frequencyBinCount;
+                      const freqData = new Uint8Array(bufferLength);
+                      analyser.getByteFrequencyData(freqData);
+
+                      let leftEnergy = 0;
+                      let rightEnergy = 0;
+                      const span = 4;
+
+                      for (let i = 1; i <= span; i++) {
+                          if (targetBin - i >= 0) leftEnergy += freqData[targetBin - i];
+                          if (targetBin + i < bufferLength) rightEnergy += freqData[targetBin + i];
+                      }
+
+                      const motionEnergy = Math.max(leftEnergy, rightEnergy);
+                      const barPercent = Math.min(100, (motionEnergy / (span * 255)) * 350);
+                      document.getElementById('meterBar').style.width = barPercent + '%';
+
+                      const now = Date.now();
+                      const threshold = 160;
+
+                      if (motionEnergy > threshold && (now - lastGestureTime > 1200)) {
+                          lastGestureTime = now;
+                          onHandMotionDetected();
+                      }
+
+                      requestAnimationFrame(processDoppler);
+                  }
+
+                  function onHandMotionDetected() {
+                      const log = document.getElementById('gestureLog');
+                      log.innerText = '👋 حرکت دست تشخیص داده شد!';
+                      log.style.color = '#a3be8c';
+
+                      togglePlay();
+
+                      setTimeout(() => {
+                          if (isSonarRunning) {
+                              log.innerText = 'در حال پایش حرکت دست...';
+                              log.style.color = '#ebcb8b';
+                          }
+                      }, 1000);
+                  }
+
+                  function saveToDB(key, data) {
+                      const request = indexedDB.open('AcousticSonarDB', 1);
+                      request.onupgradeneeded = function(e) {
+                          const db = e.target.result;
+                          if (!db.objectStoreNames.contains('storage')) db.createObjectStore('storage');
+                      };
+                      request.onsuccess = function(e) {
+                          const db = e.target.result;
+                          const tx = db.transaction('storage', 'readwrite');
+                          tx.objectStore('storage').put(data, key);
+                      };
+                  }
+
+                  function loadFromDB(key, callback) {
+                      const request = indexedDB.open('AcousticSonarDB', 1);
+                      request.onsuccess = function(e) {
+                          const db = e.target.result;
+                          if (!db.objectStoreNames.contains('storage')) return;
+                          const tx = db.transaction('storage', 'readonly');
+                          const req = tx.objectStore('storage').get(key);
+                          req.onsuccess = function() {
+                              if (req.result) callback(req.result);
+                          };
+                      };
+                  }
+
+                  window.addEventListener('DOMContentLoaded', () => {
+                      loadFromDB('savedAudio', (data) => {
+                          if (data) {
+                              music.src = data;
+                              document.getElementById('status').innerText = 'آهنگ قبلی بازیابی شد (آماده پخش).';
+                          }
+                      });
+                  });
+              </script>
+          </body>
+          </html>
+          '''
+          with open('$INDEX_HTML', 'w', encoding='utf-8') as f:
+              f.write(html_content)
+          "
+          fi
+
+      - name: Build Debug APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: acoustic-sonar-apk
+          path: "**/app/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
