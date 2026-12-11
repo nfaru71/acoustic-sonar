@@ -29,7 +29,6 @@ jobs:
             echo "Unzipping found zip files..."
             unzip -o "*.zip"
           fi
-
           TARGET_DIR=$(find . -name "settings.gradle" -not -path "*/.*" | head -n 1 | xargs -I {} dirname {})
           if [ -z "$TARGET_DIR" ]; then
             TARGET_DIR="."
@@ -40,72 +39,74 @@ jobs:
       - name: Patch Repositories and Missing Dependencies
         run: |
           cd "$PROJECT_DIR"
-
-          # 1. پاکسازی init.d نامعتبر در صورت وجود
           rm -rf "$HOME/.gradle/init.d"
 
-          # 2. اصلاح settings.gradle برای تغییر مخزن MavenCentral به میرور مستقیم و پایدار گوگل و کلود
           SETTINGS=$(find . -name "settings.gradle" -not -path "*/.*" | head -n 1)
           if [ -n "$SETTINGS" ]; then
-            cat << 'EOF' > "$SETTINGS"
-pluginManagement {
-    repositories {
-        google()
-        maven { url 'https://maven.aliyun.com/repository/public' }
-        gradlePluginPortal()
-    }
-}
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories {
-        google()
-        maven { url 'https://maven.aliyun.com/repository/public' }
-    }
-}
-rootProject.name = "AcousticSonar"
-include ':app'
-EOF
+            python3 -c "
+          code = '''pluginManagement {
+              repositories {
+                  google()
+                  maven { url 'https://maven.aliyun.com/repository/public' }
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  maven { url 'https://maven.aliyun.com/repository/public' }
+              }
+          }
+          rootProject.name = \"AcousticSonar\"
+          include ':app'
+          '''
+          with open('$SETTINGS', 'w') as f:
+              f.write(code)
+          "
           fi
 
-          # 3. اضافه کردن کتابخانه‌های گمشده به app/build.gradle برای رفع خطای کامپایل
           APP_GRADLE=$(find . -path "*/app/build.gradle" | head -n 1)
           if [ -n "$APP_GRADLE" ]; then
-            cat << 'EOF' > "$APP_GRADLE"
-plugins {
-    id 'com.android.application'
-}
+            python3 -c "
+          code = '''plugins {
+              id 'com.android.application'
+          }
 
-android {
-    namespace 'ir.gapgpt.acousticsonar'
-    compileSdk 35
+          android {
+              namespace 'ir.gapgpt.acousticsonar'
+              compileSdk 35
 
-    defaultConfig {
-        applicationId "ir.gapgpt.acousticsonar"
-        minSdk 24
-        targetSdk 35
-        versionCode 1
-        versionName "1.0"
-    }
+              defaultConfig {
+                  applicationId \"ir.gapgpt.acousticsonar\"
+                  minSdk 24
+                  targetSdk 35
+                  versionCode 1
+                  versionName \"1.0\"
+              }
 
-    buildTypes {
-        release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-        }
-    }
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
-}
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
 
-dependencies {
-    implementation 'androidx.appcompat:appcompat:1.7.0'
-    implementation 'androidx.webkit:webkit:1.12.1'
-    implementation 'androidx.activity:activity:1.9.3'
-    implementation 'androidx.core:core:1.13.1'
-}
-EOF
+          dependencies {
+              implementation 'androidx.appcompat:appcompat:1.7.0'
+              implementation 'androidx.webkit:webkit:1.12.1'
+              implementation 'androidx.activity:activity:1.9.3'
+              implementation 'androidx.core:core:1.13.1'
+          }
+          '''
+          with open('$APP_GRADLE', 'w') as f:
+              f.write(code)
+          "
           fi
 
       - name: Build Debug APK
