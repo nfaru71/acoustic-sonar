@@ -35,7 +35,7 @@ jobs:
           fi
           echo "PROJECT_DIR=$TARGET_DIR" >> $GITHUB_ENV
 
-      - name: Patch Repositories, Dependencies and Inject Full Doppler Sonar
+      - name: Patch Repositories, Dependencies, MainActivity and index.html
         run: |
           cd "$PROJECT_DIR"
           rm -rf "$HOME/.gradle/init.d"
@@ -66,7 +66,7 @@ jobs:
           "
           fi
 
-          # 2. اصلاح وابستگی‌ها و جلوگیری از تداخل کاتلین در app/build.gradle
+          # 2. تنظیم app/build.gradle
           APP_GRADLE=$(find . -path "*/app/build.gradle" | head -n 1)
           if [ -n "$APP_GRADLE" ]; then
             python3 -c "
@@ -119,7 +119,137 @@ jobs:
           "
           fi
 
-          # 3. تزریق کد کامل و واقعی سونوگرافی، داپلر و پلیر موزیک در index.html
+          # 3. اصلاح MainActivity.java برای اعطای مستقیم دسترسی به میکروفون در WebView
+          MAIN_ACTIVITY=$(find . -name "MainActivity.java" | head -n 1)
+          if [ -n "$MAIN_ACTIVITY" ]; then
+            python3 -c "
+          java_code = '''package ir.gapgpt.acousticsonar;
+
+          import android.Manifest;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.PermissionRequest;
+          import android.webkit.ValueCallback;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          import androidx.activity.result.ActivityResultLauncher;
+          import androidx.activity.result.contract.ActivityResultContracts;
+          import androidx.appcompat.app.AppCompatActivity;
+          import androidx.core.content.ContextCompat;
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+
+          public class MainActivity extends AppCompatActivity {
+              private WebView webView;
+              private ValueCallback<Uri[]> fileUploadCallback;
+
+              private final ActivityResultLauncher<String> requestPermissionLauncher =
+                      registerForActivityResult(new ActivityResultContracts.RequestPermission(), isGranted -> {});
+
+              private final ActivityResultLauncher<Intent> fileChooserLauncher =
+                      registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                          if (fileUploadCallback != null) {
+                              Uri[] results = null;
+                              if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                                  Uri dataUri = result.getData().getData();
+                                  if (dataUri != null) {
+                                      results = new Uri[]{dataUri};
+                                  }
+                              }
+                              fileUploadCallback.onReceiveValue(results);
+                              fileUploadCallback = null;
+                          }
+                      });
+
+              private final ActivityResultLauncher<Intent> audioPickerLauncher =
+                      registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                          if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                              Uri uri = result.getData().getData();
+                              if (uri != null) {
+                                  try (InputStream input = getContentResolver().openInputStream(uri);
+                                       ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                                      byte[] buffer = new byte[8192];
+                                      int bytesRead;
+                                      while ((bytesRead = input.read(buffer)) != -1) {
+                                          output.write(buffer, 0, bytesRead);
+                                      }
+                                      String encoded = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
+                                      webView.post(() -> webView.evaluateJavascript(
+                                              \"if (window.loadAudioFromBase64) window.loadAudioFromBase64('\" + encoded + \"', 'موزیک انتخابی');\", null));
+                                  } catch (Exception ignored) {}
+                              }
+                          }
+                      });
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO);
+                  }
+
+                  webView = new WebView(this);
+                  setContentView(webView);
+
+                  WebSettings settings = webView.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setAllowFileAccess(true);
+                  settings.setMediaPlaybackRequiresUserGesture(false);
+
+                  webView.setWebViewClient(new WebViewClient());
+                  webView.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onPermissionRequest(final PermissionRequest request) {
+                          runOnUiThread(() -> {
+                              if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                  requestPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO);
+                              }
+                              request.grant(request.getResources());
+                          });
+                      }
+
+                      @Override
+                      public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+                          fileUploadCallback = filePathCallback;
+                          Intent intent = fileChooserParams.createIntent();
+                          try {
+                              fileChooserLauncher.launch(intent);
+                          } catch (Exception e) {
+                              fileUploadCallback = null;
+                              return false;
+                          }
+                          return true;
+                      }
+                  });
+
+                  webView.addJavascriptInterface(new Object() {
+                      @JavascriptInterface
+                      public void pickAudioFile() {
+                          Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                          intent.addCategory(Intent.CATEGORY_OPENABLE);
+                          intent.setType(\"audio/*\");
+                          audioPickerLauncher.launch(intent);
+                      }
+                  }, \"AndroidAudio\");
+
+                  webView.loadUrl(\"file:///android_asset/index.html\");
+              }
+          }
+          '''
+          with open('$MAIN_ACTIVITY', 'w', encoding='utf-8') as f:
+              f.write(java_code)
+          "
+          fi
+
+          # 4. اصلاح index.html: قطع صدا در صورت خطا، کنترل حجم، و بهینه‌سازی فرکانس
           INDEX_HTML=$(find . -path "*/assets/index.html" | head -n 1)
           if [ -n "$INDEX_HTML" ]; then
             python3 -c "
@@ -128,17 +258,17 @@ jobs:
           <head>
               <meta charset=\"UTF-8\">
               <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">
-              <title>کنترلر صوتی و سونوگرافی</title>
+              <title>سامانه سونوگرافی حرکتی</title>
               <style>
                   body { font-family: Tahoma, sans-serif; background: #0f111a; color: #eceff4; margin: 0; padding: 16px; text-align: center; }
-                  h2 { color: #88c0d0; margin-bottom: 20px; font-size: 20px; }
+                  h2 { color: #88c0d0; margin-bottom: 20px; font-size: 19px; }
                   .card { background: #1a1c25; padding: 18px; margin: 14px 0; border-radius: 12px; border: 1px solid #2e3440; box-shadow: 0 4px 10px rgba(0,0,0,0.4); }
                   button { background: #5e81ac; color: white; border: none; padding: 12px 22px; margin: 6px; border-radius: 8px; font-size: 15px; font-weight: bold; cursor: pointer; transition: 0.2s; }
                   button:active { transform: scale(0.97); }
                   .btn-sonar { background: #81a1c1; }
                   .btn-active { background: #a3be8c !important; color: #2e3440 !important; }
                   #status { margin-top: 10px; font-size: 14px; color: #d8dee9; min-height: 20px; }
-                  #gestureLog { font-size: 16px; font-weight: bold; color: #ebcb8b; margin-top: 10px; }
+                  #gestureLog { font-size: 15px; font-weight: bold; color: #ebcb8b; margin-top: 10px; }
                   .meter-box { width: 100%; background: #2e3440; height: 14px; border-radius: 7px; overflow: hidden; margin-top: 12px; }
                   #meterBar { width: 0%; height: 100%; background: #a3be8c; transition: width 0.1s ease; }
                   input[type=\"file\"] { display: none; }
@@ -154,7 +284,7 @@ jobs:
                   <div style=\"margin-top: 10px;\">
                       <button onclick=\"togglePlay()\" id=\"btnPlayPause\">پخش / مکث</button>
                   </div>
-                  <div id=\"status\">وضعیتی ثبت نشده است.</div>
+                  <div id=\"status\">فایلی انتخاب نشده است.</div>
                   <audio id=\"musicPlayer\" loop></audio>
               </div>
 
@@ -173,7 +303,7 @@ jobs:
                   let txOsc = null;
                   let analyser = null;
                   let isSonarRunning = false;
-                  let pilotFreq = 20000; // فرکانس اولتراسونیک 20 کیلوهرتز
+                  let pilotFreq = 19500; // فرکانس مناسب که کمترین نویز شنیداری را بدهد
                   let targetBin = 0;
                   let lastGestureTime = 0;
                   const music = document.getElementById('musicPlayer');
@@ -197,7 +327,7 @@ jobs:
                       if (audioBlobUrl) URL.revokeObjectURL(audioBlobUrl);
                       audioBlobUrl = URL.createObjectURL(file);
                       music.src = audioBlobUrl;
-                      document.getElementById('status').innerText = 'فایل آماده پخش: ' + file.name;
+                      document.getElementById('status').innerText = 'فایل آماده: ' + file.name;
                       
                       const reader = new FileReader();
                       reader.onload = function(e) {
@@ -215,7 +345,7 @@ jobs:
 
                   function togglePlay() {
                       if (!music.src) {
-                          document.getElementById('status').innerText = 'لطفاً اول یک فایل صوتی انتخاب کنید.';
+                          document.getElementById('status').innerText = 'لطفاً ابتدا یک فایل صوتی انتخاب کنید.';
                           return;
                       }
                       if (music.paused) {
@@ -235,34 +365,35 @@ jobs:
                           stopSonar();
                           btn.innerText = 'روشن کردن سنسور صوتی';
                           btn.classList.remove('btn-active');
-                          log.innerText = 'سنسور غیرفعال شد.';
+                          log.innerText = 'سنسور خاموش شد.';
                           return;
                       }
 
                       try {
+                          // ۱. درخواست دسترسی به میکروفون اول انجام شود
+                          micStream = await navigator.mediaDevices.getUserMedia({
+                              audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+                          });
+
                           audioCtx = new (window.AudioContext || window.webkitAudioContext)();
                           if (audioCtx.state === 'suspended') {
                               await audioCtx.resume();
                           }
 
-                          // 1. انتشار موج فراصوت
+                          // ۲. پس از اطمینان از میکروفون، نوسان‌ساز فعال شود (با دامنه کنترل‌شده برای جلوگیری از اعوجاج)
                           txOsc = audioCtx.createOscillator();
                           const gainNode = audioCtx.createGain();
                           txOsc.type = 'sine';
                           txOsc.frequency.setValueAtTime(pilotFreq, audioCtx.currentTime);
-                          gainNode.gain.setValueAtTime(0.5, audioCtx.currentTime);
+                          gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
                           txOsc.connect(gainNode);
                           gainNode.connect(audioCtx.destination);
                           txOsc.start();
 
-                          // 2. دریافت موج از میکروفون
-                          micStream = await navigator.mediaDevices.getUserMedia({
-                              audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
-                          });
                           const micSource = audioCtx.createMediaStreamSource(micStream);
                           analyser = audioCtx.createAnalyser();
                           analyser.fftSize = 2048;
-                          analyser.smoothingTimeConstant = 0.5;
+                          analyser.smoothingTimeConstant = 0.4;
                           micSource.connect(analyser);
 
                           const sampleRate = audioCtx.sampleRate;
@@ -275,7 +406,10 @@ jobs:
 
                           requestAnimationFrame(processDoppler);
                       } catch (err) {
-                          log.innerText = 'خطا در دسترسی به میکروفون/بلندگو: ' + err.message;
+                          stopSonar();
+                          btn.innerText = 'روشن کردن سنسور صوتی';
+                          btn.classList.remove('btn-active');
+                          log.innerText = 'خطا در مجوز میکروفون: ' + err.message;
                       }
                   }
 
@@ -286,11 +420,11 @@ jobs:
                           txOsc = null;
                       }
                       if (micStream) {
-                          micStream.getTracks().forEach(t => t.stop());
+                          try { micStream.getTracks().forEach(t => t.stop()); } catch (e) {}
                           micStream = null;
                       }
                       if (audioCtx) {
-                          audioCtx.close();
+                          try { audioCtx.close(); } catch (e) {}
                           audioCtx = null;
                       }
                       document.getElementById('meterBar').style.width = '0%';
@@ -303,10 +437,9 @@ jobs:
                       const freqData = new Uint8Array(bufferLength);
                       analyser.getByteFrequencyData(freqData);
 
-                      // محاسبه انرژی باندهای کناری فرکانس اصلی (شیفت داپلر ناشی از حرکت دست)
                       let leftEnergy = 0;
                       let rightEnergy = 0;
-                      const span = 4; // بازه کانال‌های مجاور
+                      const span = 4;
 
                       for (let i = 1; i <= span; i++) {
                           if (targetBin - i >= 0) leftEnergy += freqData[targetBin - i];
@@ -314,11 +447,11 @@ jobs:
                       }
 
                       const motionEnergy = Math.max(leftEnergy, rightEnergy);
-                      const barPercent = Math.min(100, (motionEnergy / (span * 255)) * 300);
+                      const barPercent = Math.min(100, (motionEnergy / (span * 255)) * 350);
                       document.getElementById('meterBar').style.width = barPercent + '%';
 
                       const now = Date.now();
-                      const threshold = 180; // آستانه حساسیت برای حرکت دست
+                      const threshold = 170;
 
                       if (motionEnergy > threshold && (now - lastGestureTime > 1200)) {
                           lastGestureTime = now;
@@ -333,7 +466,6 @@ jobs:
                       log.innerText = '👋 حرکت دست تشخیص داده شد!';
                       log.style.color = '#a3be8c';
 
-                      // اجرای دستور روی پخش موزیک
                       togglePlay();
 
                       setTimeout(() => {
