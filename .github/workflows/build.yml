@@ -37,69 +37,81 @@ jobs:
           echo "PROJECT_DIR=$TARGET_DIR" >> $GITHUB_ENV
           echo "Found project at: $TARGET_DIR"
 
-      - name: Bypass Maven 429 & Fix Project
+      - name: Patch Repositories and Missing Dependencies
         run: |
           cd "$PROJECT_DIR"
 
-          # جایگزین کردن مخازن میرور معتبر و بدون لیمیت به جای repo.maven.apache.org
-          INIT_DIR="$HOME/.gradle/init.d"
-          mkdir -p "$INIT_DIR"
-          cat << 'EOF' > "$INIT_DIR/mirror.gradle"
-          allprojects {
-              buildscript {
-                  repositories {
-                      google()
-                      maven { url 'https://maven.aliyun.com/repository/public' }
-                      maven { url 'https://repo1.maven.org/maven2/' }
-                  }
-              }
-              repositories {
-                  google()
-                  maven { url 'https://maven.aliyun.com/repository/public' }
-                  maven { url 'https://repo1.maven.org/maven2/' }
-              }
-          }
-          settingsEvaluated { settings ->
-              settings.pluginManagement {
-                  repositories {
-                      google()
-                      maven { url 'https://maven.aliyun.com/repository/public' }
-                      gradlePluginPortal()
-                  }
-              }
-              settings.dependencyResolutionManagement {
-                  repositories {
-                      google()
-                      maven { url 'https://maven.aliyun.com/repository/public' }
-                  }
-              }
-          }
-          EOF
+          # 1. پاکسازی init.d نامعتبر در صورت وجود
+          rm -rf "$HOME/.gradle/init.d"
 
-          # اصلاح کدهای MainActivity در صورت وجود
-          FILE=$(find . -name "MainActivity.java" | head -n 1)
-          if [ -n "$FILE" ]; then
-            sed -i '/import androidx.activity.EdgeToEdge;/d' "$FILE"
-            sed -i '/EdgeToEdge.enable(this);/d' "$FILE"
+          # 2. اصلاح settings.gradle برای تغییر مخزن MavenCentral به میرور مستقیم و پایدار گوگل و کلود
+          SETTINGS=$(find . -name "settings.gradle" -not -path "*/.*" | head -n 1)
+          if [ -n "$SETTINGS" ]; then
+            cat << 'EOF' > "$SETTINGS"
+pluginManagement {
+    repositories {
+        google()
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        maven { url 'https://maven.aliyun.com/repository/public' }
+    }
+}
+rootProject.name = "AcousticSonar"
+include ':app'
+EOF
           fi
 
-          # تثبیت نسخه کاتلین برای جلوگیری از Duplicate Classes
+          # 3. اضافه کردن کتابخانه‌های گمشده به app/build.gradle برای رفع خطای کامپایل
           APP_GRADLE=$(find . -path "*/app/build.gradle" | head -n 1)
           if [ -n "$APP_GRADLE" ]; then
-            echo "" >> "$APP_GRADLE"
-            echo "configurations.all {" >> "$APP_GRADLE"
-            echo "    resolutionStrategy.eachDependency { DependencyResolveDetails details ->" >> "$APP_GRADLE"
-            echo "        if (details.requested.group == 'org.jetbrains.kotlin') {" >> "$APP_GRADLE"
-            echo "            details.useVersion '1.8.22'" >> "$APP_GRADLE"
-            echo "        }" >> "$APP_GRADLE"
-            echo "    }" >> "$APP_GRADLE"
-            echo "}" >> "$APP_GRADLE"
+            cat << 'EOF' > "$APP_GRADLE"
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'ir.gapgpt.acousticsonar'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "ir.gapgpt.acousticsonar"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.activity:activity:1.9.3'
+    implementation 'androidx.core:core:1.13.1'
+}
+EOF
           fi
 
       - name: Build Debug APK
         run: |
           cd "$PROJECT_DIR"
-          gradle assembleDebug --no-daemon --stacktrace
+          gradle assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
