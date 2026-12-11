@@ -34,14 +34,13 @@ jobs:
             TARGET_DIR="."
           fi
           echo "PROJECT_DIR=$TARGET_DIR" >> $GITHUB_ENV
-          echo "Found project at: $TARGET_DIR"
 
-      - name: Patch Repositories, Dependencies and Fix index.html
+      - name: Patch Repositories, Dependencies and Inject Full Doppler Sonar
         run: |
           cd "$PROJECT_DIR"
           rm -rf "$HOME/.gradle/init.d"
 
-          # 1. تنظیم مخازن ضد تحریم در settings.gradle
+          # 1. تنظیم مخازن میرور در settings.gradle
           SETTINGS=$(find . -name "settings.gradle" -not -path "*/.*" | head -n 1)
           if [ -n "$SETTINGS" ]; then
             python3 -c "
@@ -67,7 +66,7 @@ jobs:
           "
           fi
 
-          # 2. اصلاح کتابخانه‌ها و رفع خطای کاتلین در app/build.gradle
+          # 2. اصلاح وابستگی‌ها و جلوگیری از تداخل کاتلین در app/build.gradle
           APP_GRADLE=$(find . -path "*/app/build.gradle" | head -n 1)
           if [ -n "$APP_GRADLE" ]; then
             python3 -c "
@@ -120,7 +119,7 @@ jobs:
           "
           fi
 
-          # 3. جایگزینی خودکار index.html اصلاح‌شده با پشتیبانی از انتخاب فایل و ذخیره دائمی
+          # 3. تزریق کد کامل و واقعی سونوگرافی، داپلر و پلیر موزیک در index.html
           INDEX_HTML=$(find . -path "*/assets/index.html" | head -n 1)
           if [ -n "$INDEX_HTML" ]; then
             python3 -c "
@@ -129,34 +128,56 @@ jobs:
           <head>
               <meta charset=\"UTF-8\">
               <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">
-              <title>سونوگرافی صوتی و کنترل حرکتی</title>
+              <title>کنترلر صوتی و سونوگرافی</title>
               <style>
-                  body { font-family: Tahoma, sans-serif; background: #121212; color: #e0e0e0; margin: 0; padding: 15px; text-align: center; }
-                  h2 { color: #bb86fc; }
-                  .card { background: #1e1e1e; padding: 15px; margin: 10px 0; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
-                  button { background: #6200ee; color: white; border: none; padding: 10px 20px; margin: 5px; border-radius: 5px; cursor: pointer; font-size: 14px; }
-                  button:hover { background: #3700b3; }
-                  #status { font-weight: bold; color: #03dac6; margin-top: 10px; }
+                  body { font-family: Tahoma, sans-serif; background: #0f111a; color: #eceff4; margin: 0; padding: 16px; text-align: center; }
+                  h2 { color: #88c0d0; margin-bottom: 20px; font-size: 20px; }
+                  .card { background: #1a1c25; padding: 18px; margin: 14px 0; border-radius: 12px; border: 1px solid #2e3440; box-shadow: 0 4px 10px rgba(0,0,0,0.4); }
+                  button { background: #5e81ac; color: white; border: none; padding: 12px 22px; margin: 6px; border-radius: 8px; font-size: 15px; font-weight: bold; cursor: pointer; transition: 0.2s; }
+                  button:active { transform: scale(0.97); }
+                  .btn-sonar { background: #81a1c1; }
+                  .btn-active { background: #a3be8c !important; color: #2e3440 !important; }
+                  #status { margin-top: 10px; font-size: 14px; color: #d8dee9; min-height: 20px; }
+                  #gestureLog { font-size: 16px; font-weight: bold; color: #ebcb8b; margin-top: 10px; }
+                  .meter-box { width: 100%; background: #2e3440; height: 14px; border-radius: 7px; overflow: hidden; margin-top: 12px; }
+                  #meterBar { width: 0%; height: 100%; background: #a3be8c; transition: width 0.1s ease; }
                   input[type=\"file\"] { display: none; }
               </style>
           </head>
           <body>
-              <h2>کنترلر سونوگرافی صوتی (Acoustic Sonar)</h2>
+              <h2>سامانه سونوگرافی حرکتی (Acoustic Sonar)</h2>
+
               <div class=\"card\">
-                  <h3>مدیریت فایل صوتی و موسیقی</h3>
+                  <h3>🎵 موزیک پلیر</h3>
                   <button onclick=\"triggerAudioPick()\">افزودن فایل صوتی</button>
                   <input type=\"file\" id=\"audioFileInput\" accept=\"audio/*\" onchange=\"handleFileSelect(event)\">
-                  <div id=\"status\">وضعیت: آماده</div>
+                  <div style=\"margin-top: 10px;\">
+                      <button onclick=\"togglePlay()\" id=\"btnPlayPause\">پخش / مکث</button>
+                  </div>
+                  <div id=\"status\">وضعیتی ثبت نشده است.</div>
+                  <audio id=\"musicPlayer\" loop></audio>
               </div>
 
               <div class=\"card\">
-                  <h3>سیستم سونوگرافی و کنترل حرکتی</h3>
-                  <button onclick=\"toggleSonar()\">شروع / توقف سونوگرافی</button>
-                  <div id=\"sonarStatus\" style=\"margin-top: 8px; color: #cf6679;\">سونوگرافی غیرفعال است</div>
+                  <h3>📡 سنسور اولتراسونیک داپلر</h3>
+                  <button id=\"btnSonar\" class=\"btn-sonar\" onclick=\"toggleSonar()\">روشن کردن سنسور صوتی</button>
+                  <div class=\"meter-box\">
+                      <div id=\"meterBar\"></div>
+                  </div>
+                  <div id=\"gestureLog\">سنسور خاموش است</div>
               </div>
 
               <script>
-                  let selectedAudioBase64 = null;
+                  let audioCtx = null;
+                  let micStream = null;
+                  let txOsc = null;
+                  let analyser = null;
+                  let isSonarRunning = false;
+                  let pilotFreq = 20000; // فرکانس اولتراسونیک 20 کیلوهرتز
+                  let targetBin = 0;
+                  let lastGestureTime = 0;
+                  const music = document.getElementById('musicPlayer');
+                  let audioBlobUrl = null;
 
                   function triggerAudioPick() {
                       if (typeof AndroidAudio !== 'undefined' && AndroidAudio.pickAudioFile) {
@@ -173,24 +194,155 @@ jobs:
                   function handleFileSelect(event) {
                       const file = event.target.files[0];
                       if (!file) return;
+                      if (audioBlobUrl) URL.revokeObjectURL(audioBlobUrl);
+                      audioBlobUrl = URL.createObjectURL(file);
+                      music.src = audioBlobUrl;
+                      document.getElementById('status').innerText = 'فایل آماده پخش: ' + file.name;
+                      
                       const reader = new FileReader();
                       reader.onload = function(e) {
-                          selectedAudioBase64 = e.target.result;
-                          document.getElementById('status').innerText = 'فایل بارگذاری شد: ' + file.name;
-                          saveToDB('savedAudio', selectedAudioBase64);
+                          saveToDB('savedAudio', e.target.result);
                       };
                       reader.readAsDataURL(file);
                   }
 
                   window.loadAudioFromBase64 = function(base64Data, fileName) {
-                      selectedAudioBase64 = base64Data;
-                      document.getElementById('status').innerText = 'فایل از حافظه بارگذاری شد: ' + (fileName || 'موزیک');
-                      saveToDB('savedAudio', selectedAudioBase64);
+                      const dataUrl = base64Data.startsWith('data:') ? base64Data : ('data:audio/mpeg;base64,' + base64Data);
+                      music.src = dataUrl;
+                      document.getElementById('status').innerText = 'فایل صوتی بارگذاری شد: ' + (fileName || 'موزیک');
+                      saveToDB('savedAudio', dataUrl);
                   };
 
-                  window.onAndroidAudioPermissionDenied = function() {
-                      document.getElementById('status').innerText = 'خطا: مجوز دسترسی به صدا داده نشد.';
-                  };
+                  function togglePlay() {
+                      if (!music.src) {
+                          document.getElementById('status').innerText = 'لطفاً اول یک فایل صوتی انتخاب کنید.';
+                          return;
+                      }
+                      if (music.paused) {
+                          music.play();
+                          document.getElementById('btnPlayPause').innerText = 'توقف (Pause)';
+                      } else {
+                          music.pause();
+                          document.getElementById('btnPlayPause').innerText = 'پخش (Play)';
+                      }
+                  }
+
+                  async function toggleSonar() {
+                      const btn = document.getElementById('btnSonar');
+                      const log = document.getElementById('gestureLog');
+
+                      if (isSonarRunning) {
+                          stopSonar();
+                          btn.innerText = 'روشن کردن سنسور صوتی';
+                          btn.classList.remove('btn-active');
+                          log.innerText = 'سنسور غیرفعال شد.';
+                          return;
+                      }
+
+                      try {
+                          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                          if (audioCtx.state === 'suspended') {
+                              await audioCtx.resume();
+                          }
+
+                          // 1. انتشار موج فراصوت
+                          txOsc = audioCtx.createOscillator();
+                          const gainNode = audioCtx.createGain();
+                          txOsc.type = 'sine';
+                          txOsc.frequency.setValueAtTime(pilotFreq, audioCtx.currentTime);
+                          gainNode.gain.setValueAtTime(0.5, audioCtx.currentTime);
+                          txOsc.connect(gainNode);
+                          gainNode.connect(audioCtx.destination);
+                          txOsc.start();
+
+                          // 2. دریافت موج از میکروفون
+                          micStream = await navigator.mediaDevices.getUserMedia({
+                              audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+                          });
+                          const micSource = audioCtx.createMediaStreamSource(micStream);
+                          analyser = audioCtx.createAnalyser();
+                          analyser.fftSize = 2048;
+                          analyser.smoothingTimeConstant = 0.5;
+                          micSource.connect(analyser);
+
+                          const sampleRate = audioCtx.sampleRate;
+                          targetBin = Math.round(pilotFreq / (sampleRate / analyser.fftSize));
+
+                          isSonarRunning = true;
+                          btn.innerText = 'سنسور روشن است (خاموش کردن)';
+                          btn.classList.add('btn-active');
+                          log.innerText = 'در حال پایش حرکت دست...';
+
+                          requestAnimationFrame(processDoppler);
+                      } catch (err) {
+                          log.innerText = 'خطا در دسترسی به میکروفون/بلندگو: ' + err.message;
+                      }
+                  }
+
+                  function stopSonar() {
+                      isSonarRunning = false;
+                      if (txOsc) {
+                          try { txOsc.stop(); txOsc.disconnect(); } catch (e) {}
+                          txOsc = null;
+                      }
+                      if (micStream) {
+                          micStream.getTracks().forEach(t => t.stop());
+                          micStream = null;
+                      }
+                      if (audioCtx) {
+                          audioCtx.close();
+                          audioCtx = null;
+                      }
+                      document.getElementById('meterBar').style.width = '0%';
+                  }
+
+                  function processDoppler() {
+                      if (!isSonarRunning || !analyser) return;
+
+                      const bufferLength = analyser.frequencyBinCount;
+                      const freqData = new Uint8Array(bufferLength);
+                      analyser.getByteFrequencyData(freqData);
+
+                      // محاسبه انرژی باندهای کناری فرکانس اصلی (شیفت داپلر ناشی از حرکت دست)
+                      let leftEnergy = 0;
+                      let rightEnergy = 0;
+                      const span = 4; // بازه کانال‌های مجاور
+
+                      for (let i = 1; i <= span; i++) {
+                          if (targetBin - i >= 0) leftEnergy += freqData[targetBin - i];
+                          if (targetBin + i < bufferLength) rightEnergy += freqData[targetBin + i];
+                      }
+
+                      const motionEnergy = Math.max(leftEnergy, rightEnergy);
+                      const barPercent = Math.min(100, (motionEnergy / (span * 255)) * 300);
+                      document.getElementById('meterBar').style.width = barPercent + '%';
+
+                      const now = Date.now();
+                      const threshold = 180; // آستانه حساسیت برای حرکت دست
+
+                      if (motionEnergy > threshold && (now - lastGestureTime > 1200)) {
+                          lastGestureTime = now;
+                          onHandMotionDetected();
+                      }
+
+                      requestAnimationFrame(processDoppler);
+                  }
+
+                  function onHandMotionDetected() {
+                      const log = document.getElementById('gestureLog');
+                      log.innerText = '👋 حرکت دست تشخیص داده شد!';
+                      log.style.color = '#a3be8c';
+
+                      // اجرای دستور روی پخش موزیک
+                      togglePlay();
+
+                      setTimeout(() => {
+                          if (isSonarRunning) {
+                              log.innerText = 'در حال پایش حرکت دست...';
+                              log.style.color = '#ebcb8b';
+                          }
+                      }, 1000);
+                  }
 
                   function saveToDB(key, data) {
                       const request = indexedDB.open('AcousticSonarDB', 1);
@@ -221,24 +373,11 @@ jobs:
                   window.addEventListener('DOMContentLoaded', () => {
                       loadFromDB('savedAudio', (data) => {
                           if (data) {
-                              selectedAudioBase64 = data;
-                              document.getElementById('status').innerText = 'آهنگ قبلی با موفقیت بازیابی شد.';
+                              music.src = data;
+                              document.getElementById('status').innerText = 'آهنگ قبلی بازیابی شد (آماده پخش).';
                           }
                       });
                   });
-
-                  let sonarActive = false;
-                  function toggleSonar() {
-                      sonarActive = !sonarActive;
-                      const el = document.getElementById('sonarStatus');
-                      if (sonarActive) {
-                          el.innerText = 'سونوگرافی فعال شد (حرکت دست را پایش می‌کند)';
-                          el.style.color = '#03dac6';
-                      } else {
-                          el.innerText = 'سونوگرافی غیرفعال شد';
-                          el.style.color = '#cf6679';
-                      }
-                  }
               </script>
           </body>
           </html>
