@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>سونار صوتی</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #071a2b; color: #fff; font: 18px sans-serif; text-align: center; }
+    main { padding: 24px; } button { padding: 12px 20px; border: 0; border-radius: 8px; background: #31d6c2; font-size: 16px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>سونار صوتی</h1>
+    <p>پوستهٔ آفلاین آماده است. رابط کاربری سونار خود را در این فایل یا سایر دارایی‌های محلی قرار دهید.</p>
+    <button onclick="AndroidAudio.pickAudioFile()">انتخاب فایل صوتی</button>
+    <p id="status"></p>
+  </main>
+  <script>
+    window.loadAudioFromBase64 = function (base64) {
+      window.selectedAudioBase64 = base64;
+      document.getElementById('status').textContent = 'فایل صوتی بارگذاری شد.';
+    };
+    window.onAndroidAudioPermissionDenied = function () {
+      document.getElementById('status').textContent = 'مجوز میکروفون داده نشد.';
+    };
+    window.stopSonarLifecycle = function () {};
+    window.resumeSonarLifecycle = function () {};
+  </script>
+</body>
+</html>

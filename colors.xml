@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="sonar_navy">#071A2B</color>
+    <color name="sonar_teal">#31D6C2</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>
