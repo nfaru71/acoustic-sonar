@@ -25,8 +25,9 @@ jobs:
 
       - name: Prepare project directory
         run: |
+          # استخراج زیپ آپلود شده
           if ls *.zip 1> /dev/null 2>&1; then
-            echo "Unzipping zip files..."
+            echo "Unzipping found zip files..."
             unzip -o "*.zip"
           fi
 
@@ -37,18 +38,16 @@ jobs:
           echo "PROJECT_DIR=$TARGET_DIR" >> $GITHUB_ENV
           echo "Found project at: $TARGET_DIR"
 
-      - name: Fix Kotlin Duplicate Classes & Patch
+      - name: Fix Kotlin and MainActivity
         run: |
           cd "$PROJECT_DIR"
           
-          # حذف EdgeToEdge در صورت وجود
           FILE=$(find . -name "MainActivity.java" | head -n 1)
           if [ -n "$FILE" ]; then
             sed -i '/import androidx.activity.EdgeToEdge;/d' "$FILE"
             sed -i '/EdgeToEdge.enable(this);/d' "$FILE"
           fi
 
-          # حل خطای تداخل کاتلین (Duplicate class)
           APP_GRADLE=$(find . -path "*/app/build.gradle" | head -n 1)
           if [ -n "$APP_GRADLE" ]; then
             echo "" >> "$APP_GRADLE"
@@ -59,7 +58,6 @@ jobs:
             echo "        }" >> "$APP_GRADLE"
             echo "    }" >> "$APP_GRADLE"
             echo "}" >> "$APP_GRADLE"
-            echo "Patched $APP_GRADLE for Kotlin resolution."
           fi
 
       - name: Build Debug APK
